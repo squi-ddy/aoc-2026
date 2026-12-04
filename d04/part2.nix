@@ -8,40 +8,32 @@ let
     )
   );
 
-  modulo = num: by: num - (num / by) * by;
+  # find the char the group must have
+  getGroupChar = list: lib.foldr (char: acc: if char == "?" then acc else char) "?" list;
 
+  # check if the group obeys the char restriction
+  isGroupCharValid =
+    list: char: char == "?" || builtins.all (testChar: char == testChar || testChar == "?") list;
+
+  # split into mod groups and check each one
   isNValid =
-    n: state: char:
-    if !state.valid || char == "?" then
-      state // { idx = state.idx + 1; }
-    else
+    n: list:
+    builtins.all (
+      modGrp:
       let
-        pastIdx = modulo state.idx n;
-        pastChar = state.past."${builtins.toString pastIdx}";
+        group = builtins.genList (
+          mult:
+          let
+            listIdx = n * mult + modGrp;
+          in
+          if listIdx < builtins.length list then builtins.elemAt list listIdx else "?"
+        ) ((builtins.length list) / n + 1);
+        groupChar = getGroupChar group;
       in
-      if pastChar == "?" || pastChar == char then
-        state
-        // {
-          idx = state.idx + 1;
-          past = state.past // {
-            "${builtins.toString pastIdx}" = char;
-          };
-        }
-      else
-        { valid = false; };
+      isGroupCharValid group groupChar
+    ) (builtins.genList lib.id n);
+
 in
-builtins.foldl' (
-  ans: n:
-  if ans != 0 then
-    ans
-  else if
-    (builtins.foldl' (isNValid n) {
-      valid = true;
-      past = lib.genAttrs (builtins.genList builtins.toString n) (lib.const "?");
-      idx = 0;
-    } input).valid
-  then
-    n
-  else
-    0
-) 0 (builtins.genList (builtins.add 1) (builtins.length input))
+lib.foldr (n: ans: if isNValid n input then n else ans) 0 (
+  builtins.genList (builtins.add 1) (builtins.length input)
+)
