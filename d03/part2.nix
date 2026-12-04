@@ -44,8 +44,6 @@ let
       }
     else
       state;
-
-  sum = list: builtins.foldl' builtins.add 0 list;
 in
 (builtins.foldl' (state: row: builtins.foldl' testPrev (state // { y2 = state.y2 + 1; }) row) {
   count = 0;
