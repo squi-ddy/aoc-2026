@@ -1,4 +1,3 @@
-# raise max-call-depth to like 100000 for this :)
 { pkgs, inPath, ... }:
 let
   lib = pkgs.lib;
