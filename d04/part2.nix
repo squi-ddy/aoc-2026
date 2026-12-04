@@ -17,36 +17,31 @@ let
     else
       let
         pastIdx = modulo state.idx n;
-        pastChar = builtins.elemAt state.past pastIdx;
+        pastChar = state.past."${builtins.toString pastIdx}";
       in
       if pastChar == "?" || pastChar == char then
         state
         // {
           idx = state.idx + 1;
-          past = lib.replaceElemAt state.past pastIdx char;
+          past = state.past // {
+            "${builtins.toString pastIdx}" = char;
+          };
         }
       else
         { valid = false; };
 in
-(builtins.foldl'
-  (
-    state: _:
-    if state.ans != -1 then
-      state
-    else if
-      (builtins.foldl' (isNValid state.n) {
-        valid = true;
-        past = lib.replicate state.n "?";
-        idx = 0;
-      } input).valid
-    then
-      { ans = state.n; }
-    else
-      state // { n = state.n + 1; }
-  )
-  {
-    ans = -1;
-    n = 1;
-  }
-  (lib.replicate (builtins.length input) 0)
-).ans
+builtins.foldl' (
+  ans: n:
+  if ans != 0 then
+    ans
+  else if
+    (builtins.foldl' (isNValid n) {
+      valid = true;
+      past = lib.genAttrs (builtins.genList builtins.toString n) (lib.const "?");
+      idx = 0;
+    } input).valid
+  then
+    n
+  else
+    0
+) 0 (builtins.genList (builtins.add 1) (builtins.length input))
