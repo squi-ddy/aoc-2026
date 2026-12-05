@@ -7,31 +7,33 @@ let
     )
   );
 
-  # find the char the group must have
-  getGroupChar = list: lib.foldr (char: acc: if char == "?" then acc else char) "?" list;
-
-  # check if the group obeys the char restriction
-  isGroupCharValid =
-    list: char: char == "?" || builtins.all (testChar: char == testChar || testChar == "?") list;
+  # recur check if the group is valid
+  isGroupValid =
+    list: n: modG:
+    let
+      inner = (
+        char: mul:
+        let
+          idx = n * mul + modG;
+        in
+        if idx >= builtins.length list then
+          true
+        else
+          let
+            lChar = builtins.elemAt list idx;
+          in
+          if lChar == "?" then
+            inner char (mul + 1)
+          else if char != "?" && lChar != char then
+            false
+          else
+            inner lChar (mul + 1)
+      );
+    in
+    inner;
 
   # split into mod groups and check each one
-  isNValid =
-    n: list:
-    builtins.all (
-      modGrp:
-      let
-        group = builtins.genList (
-          mult:
-          let
-            listIdx = n * mult + modGrp;
-          in
-          if listIdx < builtins.length list then builtins.elemAt list listIdx else "?"
-        ) ((builtins.length list) / n + 1);
-        groupChar = getGroupChar group;
-      in
-      isGroupCharValid group groupChar
-    ) (builtins.genList lib.id n);
-
+  isNValid = n: list: builtins.all (modG: isGroupValid list n modG "?" 0) (builtins.genList lib.id n);
 in
 lib.foldr (n: ans: if isNValid n input then n else ans) 0 (
   builtins.genList (builtins.add 1) (builtins.length input)
