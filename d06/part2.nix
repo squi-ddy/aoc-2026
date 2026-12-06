@@ -30,7 +30,9 @@ let
     ) (set2 // set1) (builtins.attrNames set2);
   adjList = builtins.foldl' mergeAttrsConcatValues { } adjListUnmerged;
 
-  corners = builtins.filter (key: builtins.length adjList.${key} == 2) (builtins.attrNames adjList);
+  corners = builtins.tail (
+    builtins.filter (key: builtins.length adjList.${key} == 2) (builtins.attrNames adjList)
+  );
 
   ffDist =
     dists: currDist: next:
@@ -56,18 +58,27 @@ let
 
   dc = builtins.elemAt distFromCorners;
 
-  originN = builtins.head corners;
-  originDists = builtins.map (corner: (dc corner).${originN}) [
+  origin =
+    let
+      n1 = builtins.elemAt corners 1;
+      n2 = builtins.elemAt corners 2;
+      d0 = dc 0;
+      d01 = d0.${n1};
+      d02 = d0.${n2};
+    in
+    if d01 == d02 then
+      0
+    else if d02 > d01 then
+      1
+    else
+      2;
+
+  originDists = builtins.map (corner: (dc origin).${corner}) corners;
+  sideLen = (builtins.foldl' builtins.add 0 originDists) / 2;
+  adjCorners = builtins.filter (corner: corner != origin) [
     0
     1
     2
-    3
-  ];
-  sideLen = (builtins.foldl' builtins.add 0 originDists) / 4;
-  adjCorners = builtins.filter (corner: (builtins.elemAt originDists corner) == sideLen) [
-    1
-    2
-    3
   ];
   adjCornerX = builtins.head adjCorners;
   adjCornerY = builtins.elemAt adjCorners 1;
