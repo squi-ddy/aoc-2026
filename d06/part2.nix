@@ -73,13 +73,12 @@ let
     else
       2;
 
-  originDists = builtins.map (corner: (dc origin).${corner}) corners;
-  sideLen = (builtins.foldl' builtins.add 0 originDists) / 2;
   adjCorners = builtins.filter (corner: corner != origin) [
     0
     1
     2
   ];
+  sideLen = (dc origin).${builtins.elemAt corners (builtins.head adjCorners)};
   adjCornerX = builtins.head adjCorners;
   adjCornerY = builtins.elemAt adjCorners 1;
 
