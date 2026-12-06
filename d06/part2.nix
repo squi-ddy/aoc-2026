@@ -3,6 +3,17 @@ let
   lib = pkgs.lib;
   input = lib.splitString "\n" (lib.removeSuffix "\n" (builtins.readFile inPath));
 
+  # true coords of node 1 and 2. 3 isn't necessary.
+  true1 = {
+    x = 47;
+    y = 30;
+  };
+  true2 = {
+    x = 29;
+    y = 59;
+  };
+  target = "2026";
+
   adjListUnmerged = builtins.map (
     edgeDef:
     let
@@ -73,16 +84,14 @@ let
       c2 = ((originDist + yCornerDist - sideLen) / 2);
     };
 
-  # "1" at 47,30
-  # "2" at 29,59
-  # "3" at 56,35
-
-  # find the right arrangement
   n1TempCoords = coordsTemp "1";
   n2TempCoords = coordsTemp "2";
-  n3TempCoords = coordsTemp "3";
+
+  dx = true1.x - true2.x;
+  dy = true1.y - true2.y;
+
   coordArrangement =
-    if n1TempCoords.c1 - n2TempCoords.c1 == 47 - 29 || n1TempCoords.c1 - n2TempCoords.c1 == 29 - 47 then
+    if n1TempCoords.c1 - n2TempCoords.c1 == dx || n1TempCoords.c1 - n2TempCoords.c1 == -dx then
       {
         x = "c1";
         y = "c2";
@@ -92,13 +101,14 @@ let
         x = "c2";
         y = "c1";
       };
+
   coordMap = rec {
     x = coordArrangement.x;
     y = coordArrangement.y;
-    xMul = if n1TempCoords.${x} - n2TempCoords.${x} == 47 - 29 then 1 else -1;
-    yMul = if n1TempCoords.${y} - n2TempCoords.${y} == 30 - 59 then 1 else -1;
-    originX = 47 - xMul * n1TempCoords.${x};
-    originY = 30 - yMul * n1TempCoords.${y};
+    xMul = if n1TempCoords.${x} - n2TempCoords.${x} == dx then 1 else -1;
+    yMul = if n1TempCoords.${y} - n2TempCoords.${y} == dy then 1 else -1;
+    originX = true1.x - xMul * n1TempCoords.${x};
+    originY = true1.y - yMul * n1TempCoords.${y};
   };
 
   coords =
@@ -111,4 +121,4 @@ let
       (coordMap.originY + coordMap.yMul * unmapped.${coordMap.y})
     ];
 in
-lib.concatStringsSep "," (builtins.map builtins.toString (coords "2026"))
+lib.concatStringsSep "," (builtins.map builtins.toString (coords target))
