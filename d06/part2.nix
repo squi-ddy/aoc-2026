@@ -78,9 +78,9 @@ let
     1
     2
   ];
-  sideLen = (dc origin).${builtins.elemAt corners (builtins.head adjCorners)};
   adjCornerX = builtins.head adjCorners;
   adjCornerY = builtins.elemAt adjCorners 1;
+  sideLen = (dc origin).${builtins.elemAt corners adjCornerX};
 
   coordsTemp =
     n:
