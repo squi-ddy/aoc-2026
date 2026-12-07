@@ -79,6 +79,7 @@ let
       );
 
   n = builtins.length (builtins.attrNames instsAndNodes.nodes);
+  nList = builtins.genList lib.id n;
 
   # make sure target is always the last one
   nodes = (builtins.filter (n: n != target) (builtins.attrNames instsAndNodes.nodes)) ++ [ target ];
@@ -91,43 +92,55 @@ let
   # which means we can solve 2 smaller matrices
   matrix =
     coord:
-    builtins.map (
-      inst:
-      if inst.type == "at" then
-        builtins.genList (
-          i:
-          if i == matrixIdxs.${inst.node} then
-            1
-          else if i == n then
-            inst.${coord}
-          else
-            0
-        ) (n + 1)
-      else if inst.type == "rel" then
-        # xto - xfrom = x
-        builtins.genList (
-          i:
-          if i == matrixIdxs.${inst.from} then
-            -1
-          else if i == matrixIdxs.${inst.to} then
-            1
-          else if i == n then
-            inst.${coord}
-          else
-            0
-        ) (n + 1)
-      else
-        # xa + xb - 2 xmid = 0
-        builtins.genList (
-          i:
-          if (i == matrixIdxs.${inst.a} || i == matrixIdxs.${inst.b}) then
-            1
-          else if i == matrixIdxs.${inst.mid} then
-            -2
-          else
-            0
-        ) (n + 1)
-    ) instsAndNodes.insts;
+    let
+      matrixRows = lib.imap0 (
+        i: inst:
+        if inst.type == "at" then
+          {
+            ${builtins.toString i} = builtins.genList (
+              i:
+              if i == matrixIdxs.${inst.node} then
+                1
+              else if i == n then
+                inst.${coord}
+              else
+                0
+            ) (n + 1);
+          }
+        else if inst.type == "rel" then
+          # xto - xfrom = x
+          {
+            ${builtins.toString i} = builtins.genList (
+              i:
+              if i == matrixIdxs.${inst.from} then
+                -1
+              else if i == matrixIdxs.${inst.to} then
+                1
+              else if i == n then
+                inst.${coord}
+              else
+                0
+            ) (n + 1);
+          }
+        else
+          # xa + xb - 2 xmid = 0
+          {
+            ${builtins.toString i} = builtins.genList (
+              i:
+              if (i == matrixIdxs.${inst.a} || i == matrixIdxs.${inst.b}) then
+                1
+              else if i == matrixIdxs.${inst.mid} then
+                -2
+              else
+                0
+            ) (n + 1);
+          }
+      ) instsAndNodes.insts;
+    in
+    {
+      mat = lib.mergeAttrsList matrixRows;
+      numRows = builtins.length matrixRows;
+    };
 
   gcd =
     a: b:
@@ -149,39 +162,60 @@ let
     in
     builtins.genList (i: (builtins.elemAt rowA i) * smallB - (builtins.elemAt rowB i) * smallA) (n + 1);
 
-  rowMul = row: mul: builtins.map (builtins.mul mul) row;
-
   elimCol =
     matrix: col:
     builtins.foldl'
       (
-        state: row:
+        state: rowIdx:
         let
+          row = matrix.mat.${builtins.toString rowIdx};
           rowColVal = builtins.elemAt row col;
         in
         if rowColVal != 0 then
           if state.row == null then
             {
               inherit row rowColVal;
-              inherit (state) matrix;
+              matrix = {
+                mat =
+                  matrix.mat
+                  // (
+                    if rowIdx < matrix.numRows - 1 then
+                      let
+                        replacementRow = matrix.mat.${builtins.toString (matrix.numRows - 1)};
+                        replacementRowColVal = builtins.elemAt replacementRow col;
+                      in
+                      {
+                        ${builtins.toString rowIdx} =
+                          if replacementRowColVal != 0 then
+                            rowSub replacementRow row replacementRowColVal rowColVal
+                          else
+                            replacementRow;
+                      }
+                    else
+                      { }
+                  );
+                numRows = matrix.numRows - 1;
+              };
             }
           else
             {
               inherit (state) row rowColVal;
-              matrix = state.matrix ++ [ (rowSub row state.row rowColVal state.rowColVal) ];
+              matrix = {
+                inherit (state.matrix) numRows;
+                mat = state.matrix.mat // {
+                  ${builtins.toString rowIdx} = rowSub row state.row rowColVal state.rowColVal;
+                };
+              };
             }
         else
-          {
-            inherit (state) row rowColVal;
-            matrix = state.matrix ++ [ row ];
-          }
+          state
       )
       {
-        matrix = [ ];
+        inherit matrix;
         row = null;
         rowColVal = null;
       }
-      matrix;
+      (builtins.genList lib.id matrix.numRows);
 
   eliminated =
     coord:
@@ -192,19 +226,23 @@ let
           nextElim = elimCol state.matrix col;
         in
         {
+          i = state.i + 1;
           matrix = nextElim.matrix;
-          out = state.out ++ [ (if nextElim.row == null then lib.replicate 0 (n + 1) else nextElim.row) ];
+          out = state.out // {
+            ${builtins.toString state.i} = nextElim.row;
+          };
         }
       )
       {
         matrix = matrix coord;
-        out = [ ];
+        out = { };
+        i = 0;
       }
-      (builtins.genList lib.id n);
+      nList;
 
   # because of our ordering, the target is now always in reduced form :)
-  targetPosXRow = builtins.elemAt (eliminated "x").out (n - 1);
-  targetPosYRow = builtins.elemAt (eliminated "y").out (n - 1);
+  targetPosXRow = (eliminated "x").out.${builtins.toString (n - 1)};
+  targetPosYRow = (eliminated "y").out.${builtins.toString (n - 1)};
 
   targetPosX = (builtins.elemAt targetPosXRow n) / (builtins.elemAt targetPosXRow (n - 1));
   targetPosY = (builtins.elemAt targetPosYRow n) / (builtins.elemAt targetPosYRow (n - 1));
