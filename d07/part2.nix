@@ -6,8 +6,8 @@ let
   instsAndNodes =
     builtins.foldl'
       (acc: next: {
-        insts = (acc.insts or []) ++ next.insts;
-        nodes = (acc.nodes or {}) // next.nodes;
+        insts = (acc.insts or [ ]) ++ next.insts;
+        nodes = (acc.nodes or { }) // next.nodes;
       })
       { }
       (
@@ -76,5 +76,121 @@ let
               }
         ) input
       );
+
+  n = builtins.length (builtins.attrNames instsAndNodes.nodes);
+
+  # assign each node an index in the matrix
+  matrixIdxs = lib.mergeAttrsList (
+    lib.imap0 (i: node: { ${node} = 2 * i; }) (builtins.attrNames instsAndNodes.nodes)
+  );
+
+  # generate the gaussian elim matrix
+  matrix = builtins.concatMap (
+    inst:
+    if inst.type == "at" then
+      [
+        # x
+        (builtins.genList (
+          i:
+          if i == matrixIdxs.${inst.node} then
+            1.0
+          else if i == n then
+            inst.x
+          else
+            0.0
+        ) (n + 1))
+        # y
+        (builtins.genList (
+          i:
+          if i == matrixIdxs.${inst.node} + 1 then
+            1.0
+          else if i == n then
+            inst.y
+          else
+            0.0
+        ) (n + 1))
+      ]
+    else if inst.type == "rel" then
+      [
+        # xto - xfrom = rx
+        (builtins.genList (
+          i:
+          if i == matrixIdxs.${inst.from} then
+            -1.0
+          else if i == matrixIdxs.${inst.to} then
+            1.0
+          else if i == n then
+            inst.rx
+          else
+            0.0
+        ) (n + 1))
+        # yto - yfrom = ry
+        (builtins.genList (
+          i:
+          if i == matrixIdxs.${inst.from} + 1 then
+            -1.0
+          else if i == matrixIdxs.${inst.to} + 1 then
+            1.0
+          else if i == n then
+            inst.ry
+          else
+            0.0
+        ) (n + 1))
+      ]
+    else
+      [
+        # xa + xb - 2 xmid = 0
+        (builtins.genList (
+          i:
+          if (i == matrixIdxs.${inst.a} || i == matrixIdxs.${inst.b}) then
+            1.0
+          else if i == matrixIdxs.${inst.mid} then
+            -2.0
+          else
+            0.0
+        ) (n + 1))
+        # ya + yb - 2 ymid = 0
+        (builtins.genList (
+          i:
+          if (i == matrixIdxs.${inst.a} + 1 || i == matrixIdxs.${inst.b} + 1) then
+            1.0
+          else if i == matrixIdxs.${inst.mid} + 1 then
+            -2.0
+          else
+            0.0
+        ) (n + 1))
+      ]
+  ) instsAndNodes.insts;
+
+  rowSub =
+    rowA: rowB: mul:
+    builtins.genList (i: (builtins.elemAt rowA i) - (builtins.elemAt rowB i) * mul) (n + 1);
+
+  elimCol =
+    matrix: col:
+    builtins.foldl' (
+      state: row:
+      let
+        rowColVal = builtins.elemAt row col;
+      in
+      if rowColVal != 0 then
+        if (!state ? row) then
+          {
+            inherit row rowColVal;
+            matrix = state.matrix ++ row;
+          }
+        else
+          {
+            inherit (state) row rowColVal;
+            matrix = state.matrix ++ (rowSub row state.row (rowColVal / state.rowColVal));
+          }
+      else
+        {
+          inherit row rowColVal;
+          matrix = state.matrix ++ row;
+        }
+    ) { matrix = [ ]; } matrix;
+
+  builtins.foldl'
 in
-instsAndNodes
+builtins.head matrix
