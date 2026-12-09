@@ -194,7 +194,6 @@ let
               grid = newGrid;
               pending = newPending;
             }
-            # fillGrid newGrid (newPending // (lib.mergeAttrsList extraPending))
           )
           {
             inherit grid;
