@@ -111,7 +111,6 @@ let
         components = parPar.components // {
           ${cellStr} = {
             inherit (parPar) parent;
-            inherit (parPar.components.${cellStr}) size;
           };
         };
         parent = parPar.parent;
@@ -127,34 +126,48 @@ let
       newComponents
     else
       let
-        cell1Size = newComponents.${cell1Str}.size;
-        cell2Size = newComponents.${cell2Str}.size;
+        cell1Size = newComponents.${cell1Par.parent}.size;
+        cell2Size = newComponents.${cell2Par.parent}.size;
       in
       newComponents
       // (
         if cell1Size > cell2Size then
           {
-            ${cell2Str} = {
+            ${cell2Par.parent} = {
               parent = cell1Par.parent;
-              size = cell1Size + cell2Size;
             };
-            ${cell1Str} = {
+            ${cell1Par.parent} = {
               parent = cell1Par.parent;
               size = cell1Size + cell2Size;
             };
           }
         else
           {
-            ${cell2Str} = {
+            ${cell1Par.parent} = {
               parent = cell2Par.parent;
-              size = cell1Size + cell2Size;
             };
-            ${cell1Str} = {
+            ${cell2Par.parent} = {
               parent = cell2Par.parent;
               size = cell1Size + cell2Size;
             };
           }
       );
+
+  findNextEmpty =
+    grid:
+    { row, col }@guess:
+    if !grid ? "${builtins.toString row} ${builtins.toString col}" then
+      guess
+    else if col + 1 == widthWithPad then
+      findNextEmpty grid {
+        row = row + 1;
+        col = 1;
+      }
+    else
+      findNextEmpty grid {
+        row = row;
+        col = col + 1;
+      };
 
   gridWithComponents =
     let
@@ -203,9 +216,13 @@ let
           ) components mergeTargets
       ) componentsInit (builtins.attrValues gridAsAttrs);
       valid = true;
+      nextEmpty = findNextEmpty gridAsAttrs {
+        row = 1;
+        col = 1;
+      };
+      numUnfilled = (width + 2) * (height + 2) - (builtins.length (builtins.attrNames gridAsAttrs));
     };
 
-  numUnfilled = (width + 2) * (height + 2) - (builtins.length (builtins.attrNames gridAsAttrs));
   width = widthWithPad - 2;
   height = builtins.length input;
 
@@ -234,8 +251,8 @@ let
       rightMustConnect = if right == "-" || right == "J" || right == "7" then 1 else 0;
     in
     [
-      (aboveIsObs + belowIsObs + leftIsObs + rightIsObs == 2)
-      (aboveMustConnect + belowMustConnect + leftMustConnect + rightMustConnect == 2)
+      (aboveIsObs + belowIsObs + leftIsObs + rightIsObs >= 2)
+      (aboveMustConnect + belowMustConnect + leftMustConnect + rightMustConnect >= 2)
       "${builtins.toString aboveIsObs}${builtins.toString belowIsObs}${builtins.toString leftIsObs}${builtins.toString rightIsObs}"
       "${builtins.toString aboveMustConnect}${builtins.toString belowMustConnect}${builtins.toString leftMustConnect}${builtins.toString rightMustConnect}"
       [
@@ -244,6 +261,10 @@ let
         (left == ".")
         (right == ".")
       ]
+      (
+        aboveIsObs + belowIsObs + leftIsObs + rightIsObs > 2
+        || aboveMustConnect + belowMustConnect + leftMustConnect + rightMustConnect > 2
+      )
     ];
 
   obsCharMap = {
@@ -287,14 +308,102 @@ let
     ) (builtins.genList (i: i + 1) height)
   );
 
+  fillGridCell =
+    origGridWithComponents: emptyFlags: rowIdx: colIdx: cell:
+    let
+      componentsWithFill = origGridWithComponents.components // {
+        "${builtins.toString rowIdx} ${builtins.toString colIdx}" = {
+          parent = "${builtins.toString rowIdx} ${builtins.toString colIdx}";
+          size = 1;
+        };
+      };
+      newGridWithComponents = rec {
+        grid = origGridWithComponents.grid // {
+          "${builtins.toString rowIdx} ${builtins.toString colIdx}" = [
+            cell
+            rowIdx
+            colIdx
+          ];
+        };
+        components = builtins.foldl' (
+          components: target:
+          let
+            targetRow = rowIdx + target.dRow;
+            targetCol = colIdx + target.dCol;
+          in
+          if
+            origGridWithComponents.grid ? "${builtins.toString targetRow} ${builtins.toString targetCol}"
+          then
+            mergeCells components "${builtins.toString rowIdx} ${builtins.toString colIdx}"
+              "${builtins.toString targetRow} ${builtins.toString targetCol}"
+          else
+            components
+        ) componentsWithFill (connections.${cell});
+        valid = true;
+        nextEmpty = findNextEmpty grid origGridWithComponents.nextEmpty;
+        numUnfilled = origGridWithComponents.numUnfilled - 1;
+      };
+      newPending = lib.mergeAttrsList (
+        builtins.map
+          ({ rowIdx, colIdx, ... }: {
+            "${builtins.toString rowIdx} ${builtins.toString colIdx}" = [
+              rowIdx
+              colIdx
+            ];
+          })
+          (
+            builtins.filter
+              (
+                {
+                  idx,
+                  rowIdx,
+                  colIdx,
+                }:
+                builtins.elemAt emptyFlags idx
+                && (
+                  let
+                    flags = cellFlags newGridWithComponents.grid rowIdx colIdx;
+                  in
+                  builtins.head flags || builtins.elemAt flags 1
+                )
+              )
+              [
+                {
+                  idx = 0;
+                  rowIdx = rowIdx - 1;
+                  colIdx = colIdx;
+                }
+                {
+                  idx = 1;
+                  rowIdx = rowIdx + 1;
+                  colIdx = colIdx;
+                }
+                {
+                  idx = 2;
+                  rowIdx = rowIdx;
+                  colIdx = colIdx - 1;
+                }
+                {
+                  idx = 3;
+                  rowIdx = rowIdx;
+                  colIdx = colIdx + 1;
+                }
+              ]
+          )
+      );
+    in
+    {
+      gridWithComponents = newGridWithComponents;
+      pending = newPending;
+    };
+
   fillGrid =
     {
       gridWithComponents,
       pending,
-      numUnfilled,
     }:
-    if pending == { } || !gridWithComponents.valid then
-      { inherit gridWithComponents numUnfilled; }
+    if pending == { } || !gridWithComponents.valid || gridWithComponents.numUnfilled == 0 then
+      gridWithComponents
     else
       fillGrid (
         # operate on all pending tiles in one pass
@@ -303,151 +412,199 @@ let
             {
               gridWithComponents,
               pending,
-              numUnfilled,
             }@acc:
             searchRowColIdx:
-            if !gridWithComponents.valid then
+            if !gridWithComponents.valid || gridWithComponents.numUnfilled == 0 then
               acc
             else
               let
                 searchRowIdx = builtins.head searchRowColIdx;
                 searchColIdx = builtins.elemAt searchRowColIdx 1;
-                searchCellFlags = cellFlags gridWithComponents.grid searchRowIdx searchColIdx;
-                searchCell =
-                  if builtins.head searchCellFlags then
-                    obsCharMap.${builtins.elemAt searchCellFlags 2}
-                  else
-                    knownCharMap.${builtins.elemAt searchCellFlags 3};
-                searchEmptyFlags = builtins.elemAt searchCellFlags 4;
-                searchMergeTargets = connections.${searchCell};
-                searchMergeTarget1Rel = builtins.head searchMergeTargets;
-                searchMergeTarget2Rel = builtins.elemAt searchMergeTargets 1;
-                searchMergeTarget1Cell = "${builtins.toString (searchRowIdx + searchMergeTarget1Rel.dRow)} ${
-                  builtins.toString (searchColIdx + searchMergeTarget1Rel.dCol)
-                }";
-                searchMergeTarget2Cell = "${builtins.toString (searchRowIdx + searchMergeTarget2Rel.dRow)} ${
-                  builtins.toString (searchColIdx + searchMergeTarget2Rel.dCol)
-                }";
-
-                searchMergeTargetsExist =
-                  gridWithComponents.components ? searchMergeTarget1Cell
-                  && gridWithComponents.components ? searchMergeTarget2Cell;
-
-                searchMergeTarget1Parent = getParent gridWithComponents.components searchMergeTarget1Cell;
-                searchMergeTarget2Parent = getParent searchMergeTarget1Parent.components searchMergeTarget2Cell;
               in
               if
-                searchMergeTargetsExist
-                && searchMergeTarget1Parent.parent == searchMergeTarget2Parent.parent
-                && numUnfilled > 1
+                gridWithComponents.grid ? "${builtins.toString searchRowIdx} ${builtins.toString searchColIdx}"
               then
-                # invalid
-                {
-                  inherit numUnfilled;
-                  gridWithComponents = {
-                    valid = false;
-                  };
-                  pending = [ ];
-                }
+                acc
               else
                 let
-                  newComponents =
-                    if searchMergeTargetsExist then
-                      searchMergeTarget2Parent.components
+                  searchCellFlags = cellFlags gridWithComponents.grid searchRowIdx searchColIdx;
+                  searchCell =
+                    if builtins.head searchCellFlags then
+                      obsCharMap.${builtins.elemAt searchCellFlags 2}
                     else
-                      gridWithComponents.components;
-
-                  componentsWithSearch = newComponents // {
-                    "${builtins.toString searchRowIdx} ${builtins.toString searchColIdx}" = {
-                      parent = "${builtins.toString searchRowIdx} ${builtins.toString searchColIdx}";
-                      size = 1;
-                    };
-                  };
-                  newGridWithComponents = {
-                    grid = gridWithComponents.grid // {
-                      "${builtins.toString searchRowIdx} ${builtins.toString searchColIdx}" = [
-                        searchCell
-                        searchRowIdx
-                        searchColIdx
-                      ];
-                    };
-                    components = builtins.foldl' (
-                      components: target:
-                      let
-                        targetRow = searchRowIdx + target.dRow;
-                        targetCol = searchColIdx + target.dCol;
-                      in
-                      if gridWithComponents.grid ? "${builtins.toString targetRow} ${builtins.toString targetCol}" then
-                        mergeCells components "${builtins.toString searchRowIdx} ${builtins.toString searchColIdx}"
-                          "${builtins.toString targetRow} ${builtins.toString targetCol}"
-                      else
-                        components
-                    ) componentsWithSearch searchMergeTargets;
-                    valid = true;
-                  };
-                  newPending =
-                    pending
-                    // (lib.mergeAttrsList (
-                      builtins.map
-                        ({ rowIdx, colIdx, ... }: {
-                          "${builtins.toString rowIdx} ${builtins.toString colIdx}" = [
-                            rowIdx
-                            colIdx
-                          ];
-                        })
-                        (
-                          builtins.filter
-                            (
-                              {
-                                idx,
-                                rowIdx,
-                                colIdx,
-                              }:
-                              builtins.elemAt searchEmptyFlags idx
-                              && (
-                                let
-                                  flags = cellFlags newGridWithComponents.grid rowIdx colIdx;
-                                in
-                                builtins.head flags || builtins.elemAt flags 1
-                              )
-                            )
-                            [
-                              {
-                                idx = 0;
-                                rowIdx = searchRowIdx - 1;
-                                colIdx = searchColIdx;
-                              }
-                              {
-                                idx = 1;
-                                rowIdx = searchRowIdx + 1;
-                                colIdx = searchColIdx;
-                              }
-                              {
-                                idx = 2;
-                                rowIdx = searchRowIdx;
-                                colIdx = searchColIdx - 1;
-                              }
-                              {
-                                idx = 3;
-                                rowIdx = searchRowIdx;
-                                colIdx = searchColIdx + 1;
-                              }
-                            ]
-                        )
-                    ));
+                      knownCharMap.${builtins.elemAt searchCellFlags 3};
+                  searchEmptyFlags = builtins.elemAt searchCellFlags 4;
+                  searchIsInvalid = builtins.elemAt searchCellFlags 5;
                 in
-                {
-                  gridWithComponents = newGridWithComponents;
-                  pending = newPending;
-                  numUnfilled = numUnfilled - 1;
-                }
+                if searchIsInvalid then # invalid
+                  {
+                    gridWithComponents.valid = false;
+                    pending = [ ];
+                  }
+                else
+                  let
+                    searchMergeTargets = connections.${searchCell};
+                    searchMergeTarget1Rel = builtins.head searchMergeTargets;
+                    searchMergeTarget2Rel = builtins.elemAt searchMergeTargets 1;
+                    searchMergeTarget1Cell = "${builtins.toString (searchRowIdx + searchMergeTarget1Rel.dRow)} ${
+                      builtins.toString (searchColIdx + searchMergeTarget1Rel.dCol)
+                    }";
+                    searchMergeTarget2Cell = "${builtins.toString (searchRowIdx + searchMergeTarget2Rel.dRow)} ${
+                      builtins.toString (searchColIdx + searchMergeTarget2Rel.dCol)
+                    }";
+
+                    searchMergeTargetsExist =
+                      gridWithComponents.components ? ${searchMergeTarget1Cell}
+                      && gridWithComponents.components ? ${searchMergeTarget2Cell};
+
+                    searchMergeTarget1Parent = getParent gridWithComponents.components searchMergeTarget1Cell;
+                    searchMergeTarget2Parent = getParent searchMergeTarget1Parent.components searchMergeTarget2Cell;
+                  in
+                  if
+                    searchMergeTargetsExist
+                    && searchMergeTarget1Parent.parent == searchMergeTarget2Parent.parent
+                    && gridWithComponents.numUnfilled > 1
+                  then
+                    # invalid
+                    {
+                      gridWithComponents.valid = false;
+                      pending = [ ];
+                    }
+                  else
+                    let
+                      newComponents =
+                        if searchMergeTargetsExist then
+                          searchMergeTarget2Parent.components
+                        else
+                          gridWithComponents.components;
+
+                      fillResult = fillGridCell (
+                        gridWithComponents // { components = newComponents; }
+                      ) searchEmptyFlags searchRowIdx searchColIdx searchCell;
+                    in
+                    {
+                      inherit (fillResult) gridWithComponents;
+                      pending = pending // fillResult.pending;
+                    }
           )
           {
-            inherit gridWithComponents numUnfilled;
+            inherit gridWithComponents;
             pending = { };
           }
           (builtins.attrValues pending)
       );
+
+  guessAndFill =
+    gridWithComponents:
+    if !gridWithComponents.valid then
+      {
+        valid = false;
+      }
+    else if gridWithComponents.numUnfilled == 0 then
+      {
+        inherit gridWithComponents;
+        valid = true;
+      }
+    else
+      let
+        nextEmpty = gridWithComponents.nextEmpty;
+        nextEmptyCellFlags = cellFlags gridWithComponents.grid nextEmpty.row nextEmpty.col;
+        # since this cannot be determined, it can max have 1 obstruction + 1 must connect
+        nextEmptyObs = builtins.elemAt nextEmptyCellFlags 2;
+        candidatesObs =
+          if nextEmptyObs == "1000" then
+            [
+              "-"
+              "7"
+              "F"
+            ]
+          else if nextEmptyObs == "0100" then
+            [
+              "-"
+              "L"
+              "J"
+            ]
+          else if nextEmptyObs == "0010" then
+            [
+              "|"
+              "F"
+              "L"
+            ]
+          else if nextEmptyObs == "0001" then
+            [
+              "|"
+              "7"
+              "J"
+            ]
+          else
+            [
+              "-"
+              "|"
+              "F"
+              "L"
+              "7"
+              "J"
+            ];
+
+        nextEmptyMustConnect = builtins.elemAt nextEmptyCellFlags 3;
+        candidatesMustConnect =
+          if nextEmptyMustConnect == "1000" then
+            [
+              "|"
+              "L"
+              "J"
+            ]
+          else if nextEmptyMustConnect == "0100" then
+            [
+              "|"
+              "7"
+              "F"
+            ]
+          else if nextEmptyMustConnect == "0010" then
+            [
+              "-"
+              "7"
+              "J"
+            ]
+          else if nextEmptyMustConnect == "0001" then
+            [
+              "-"
+              "F"
+              "L"
+            ]
+          else
+            [
+              "-"
+              "|"
+              "F"
+              "L"
+              "7"
+              "J"
+            ];
+
+        nextEmptyEmptyFlags = builtins.elemAt nextEmptyCellFlags 4;
+
+        candidates = lib.intersectLists candidatesObs candidatesMustConnect;
+      in
+      builtins.foldl' (
+        state: currCandidate:
+        if state.valid then
+          state
+        else
+          let
+            newGrid =
+              fillGridCell gridWithComponents nextEmptyEmptyFlags nextEmpty.row nextEmpty.col
+                currCandidate;
+            newFilledGrid = guessAndFill (fillGrid newGrid);
+          in
+          if newFilledGrid.valid then
+            {
+              valid = true;
+              inherit (newFilledGrid) gridWithComponents;
+            }
+          else
+            state
+      ) { valid = false; } candidates;
 
   timeValues = {
     "#" = 0;
@@ -470,12 +627,21 @@ let
       sum + baseTime * positionVal
     ) 0 (builtins.attrValues grid);
 in
-[
-  numUnfilled
-  (fillGrid {
-    inherit numUnfilled gridWithComponents;
+# gridWithComponents
+# guessAndFill (fillGrid {
+#   inherit gridWithComponents;
+#   pending = beginningTiles;
+# })
+calcTime
+  (guessAndFill (fillGrid {
+    inherit gridWithComponents;
     pending = beginningTiles;
-  }).gridWithComponents
-]
+  })).gridWithComponents.grid
+
+# (fillGrid {
+#   inherit gridWithComponents;
+#   pending = beginningTiles;
+# })
+
 # gridWithComponents
 # mergeCells gridWithComponents.components "3 1" "3 5"

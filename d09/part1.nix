@@ -120,80 +120,85 @@ let
         # operate on all pending tiles in one pass
         builtins.foldl'
           (
-            { grid, pending }:
+            { grid, pending }@acc:
             searchRowColIdx:
             let
               searchRowIdx = builtins.head searchRowColIdx;
               searchColIdx = builtins.elemAt searchRowColIdx 1;
-              searchCellFlags = cellFlags grid searchRowIdx searchColIdx;
-              searchCell =
-                if builtins.head searchCellFlags then
-                  obsCharMap.${builtins.elemAt searchCellFlags 2}
-                else
-                  knownCharMap.${builtins.elemAt searchCellFlags 3};
-              searchEmptyFlags = builtins.elemAt searchCellFlags 4;
-              newGrid = grid // {
-                "${builtins.toString searchRowIdx} ${builtins.toString searchColIdx}" = [
-                  searchCell
-                  searchRowIdx
-                  searchColIdx
-                ];
-              };
-              newPending =
-                pending
-                // (lib.mergeAttrsList (
-                  builtins.map
-                    ({ rowIdx, colIdx, ... }: {
-                      "${builtins.toString rowIdx} ${builtins.toString colIdx}" = [
-                        rowIdx
-                        colIdx
-                      ];
-                    })
-                    (
-                      builtins.filter
-                        (
-                          {
-                            idx,
-                            rowIdx,
-                            colIdx,
-                          }:
-                          builtins.elemAt searchEmptyFlags idx
-                          && (
-                            let
-                              flags = cellFlags newGrid rowIdx colIdx;
-                            in
-                            builtins.head flags || builtins.elemAt flags 1
-                          )
-                        )
-                        [
-                          {
-                            idx = 0;
-                            rowIdx = searchRowIdx - 1;
-                            colIdx = searchColIdx;
-                          }
-                          {
-                            idx = 1;
-                            rowIdx = searchRowIdx + 1;
-                            colIdx = searchColIdx;
-                          }
-                          {
-                            idx = 2;
-                            rowIdx = searchRowIdx;
-                            colIdx = searchColIdx - 1;
-                          }
-                          {
-                            idx = 3;
-                            rowIdx = searchRowIdx;
-                            colIdx = searchColIdx + 1;
-                          }
-                        ]
-                    )
-                ));
             in
-            {
-              grid = newGrid;
-              pending = newPending;
-            }
+            if grid ? "${builtins.toString searchRowIdx} ${builtins.toString searchColIdx}" then
+              acc
+            else
+              let
+                searchCellFlags = cellFlags grid searchRowIdx searchColIdx;
+                searchCell =
+                  if builtins.head searchCellFlags then
+                    obsCharMap.${builtins.elemAt searchCellFlags 2}
+                  else
+                    knownCharMap.${builtins.elemAt searchCellFlags 3};
+                searchEmptyFlags = builtins.elemAt searchCellFlags 4;
+                newGrid = grid // {
+                  "${builtins.toString searchRowIdx} ${builtins.toString searchColIdx}" = [
+                    searchCell
+                    searchRowIdx
+                    searchColIdx
+                  ];
+                };
+                newPending =
+                  pending
+                  // (lib.mergeAttrsList (
+                    builtins.map
+                      ({ rowIdx, colIdx, ... }: {
+                        "${builtins.toString rowIdx} ${builtins.toString colIdx}" = [
+                          rowIdx
+                          colIdx
+                        ];
+                      })
+                      (
+                        builtins.filter
+                          (
+                            {
+                              idx,
+                              rowIdx,
+                              colIdx,
+                            }:
+                            builtins.elemAt searchEmptyFlags idx
+                            && (
+                              let
+                                flags = cellFlags newGrid rowIdx colIdx;
+                              in
+                              builtins.head flags || builtins.elemAt flags 1
+                            )
+                          )
+                          [
+                            {
+                              idx = 0;
+                              rowIdx = searchRowIdx - 1;
+                              colIdx = searchColIdx;
+                            }
+                            {
+                              idx = 1;
+                              rowIdx = searchRowIdx + 1;
+                              colIdx = searchColIdx;
+                            }
+                            {
+                              idx = 2;
+                              rowIdx = searchRowIdx;
+                              colIdx = searchColIdx - 1;
+                            }
+                            {
+                              idx = 3;
+                              rowIdx = searchRowIdx;
+                              colIdx = searchColIdx + 1;
+                            }
+                          ]
+                      )
+                  ));
+              in
+              {
+                grid = newGrid;
+                pending = newPending;
+              }
           )
           {
             inherit grid;
