@@ -627,21 +627,8 @@ let
       sum + baseTime * positionVal
     ) 0 (builtins.attrValues grid);
 in
-# gridWithComponents
-# guessAndFill (fillGrid {
-#   inherit gridWithComponents;
-#   pending = beginningTiles;
-# })
 calcTime
   (guessAndFill (fillGrid {
     inherit gridWithComponents;
     pending = beginningTiles;
   })).gridWithComponents.grid
-
-# (fillGrid {
-#   inherit gridWithComponents;
-#   pending = beginningTiles;
-# })
-
-# gridWithComponents
-# mergeCells gridWithComponents.components "3 1" "3 5"
