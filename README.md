@@ -5,5 +5,5 @@ nix lmao
 run with
 
 ```nix
-nix eval --impure --expr 'import ./<file>.nix { pkgs = import <nixpkgs> {}; inPath = ./<input>.txt; }'
+nix eval --option max-call-depth 100000 --impure --expr 'import ./<file>.nix { pkgs = import <nixpkgs> {}; inPath = ./<input>.txt; }'
 ```
